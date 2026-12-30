@@ -13,11 +13,11 @@ android {
         applicationId = "app.kuroiru.client"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "1.2.0"
+        versionCode = 4
+        versionName = "1.2.1"
     }
     signingConfigs {
-        // Public debug key: keeps sideloaded updates installable. Use your own key for a store release.
+        // Public key, only the first signer. Releases are signed again with the private key, see .github/workflows/release.yml.
         getByName("debug") {
             storeFile = file("debug.keystore")
             storePassword = "android"

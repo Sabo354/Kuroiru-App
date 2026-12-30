@@ -5,6 +5,7 @@ on:
   push:
     branches: [main]
     paths: [app/build.gradle.kts, .github/workflows/release.yml]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -29,8 +30,13 @@ jobs:
       - if: steps.version.outputs.new == 'true'
         env:
           VERSION: ${{ steps.version.outputs.version }}
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
         run: |
+          if [ -z "$SIGNING_KEY" ]; then echo "::error::The repository secret SIGNING_KEY is missing."; exit 1; fi
+          printf %s "$SIGNING_KEY" | base64 -d > "$RUNNER_TEMP/release.p12"
+          unset SIGNING_KEY
           export JAVA_HOME="$JAVA_HOME_21_X64"
           ./gradlew :app:testDebugUnitTest :app:assembleRelease --console=plain
-          cp app/build/outputs/apk/release/app-release.apk "kuroiru-$VERSION.apk"
+          ./sign.sh "$RUNNER_TEMP/release.p12" app/build/outputs/apk/release/app-release.apk "kuroiru-$VERSION.apk"
+          rm "$RUNNER_TEMP/release.p12"
           gh release create "v$VERSION" "kuroiru-$VERSION.apk" --target "$GITHUB_SHA" --title "Kuroiru $VERSION" --notes-file RELEASE_NOTES.md
