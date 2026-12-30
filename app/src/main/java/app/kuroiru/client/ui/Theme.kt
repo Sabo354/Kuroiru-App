@@ -22,6 +22,12 @@ val Mist = Color(0xFFBBDBDF)
 val Leaf = Color(0xFFA1D797)
 val Rose = Color(0xFFFF8F86)
 
+val Sun = Color(0xFFFFD91A)
+val Shade = Color(0xD9151515)
+val Ready = Color(0xFF187A18)
+val SeenBar = Color(0xFF5F7BA3)
+val AiredBar = Color(0xFFB9B455)
+
 private val Colors = darkColorScheme(
     primary = Mist, onPrimary = Color(0xFF10282B), primaryContainer = Color(0xFF28393C), onPrimaryContainer = Mist,
     secondary = Leaf, onSecondary = Color(0xFF12260E), secondaryContainer = Color(0xFF2A3A3C), onSecondaryContainer = Paper,

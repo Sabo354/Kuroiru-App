@@ -129,7 +129,16 @@ fun KuroiruApp(api: KuroiruApi, library: Library, sync: Sync, link: String? = nu
             },
         ) { inset ->
             NavHost(nav, Tab.HOME.route, Modifier.padding(inset).consumeWindowInsets(inset)) {
-                composable(Tab.HOME.route) { HomeScreen(onSettings = { nav.navigate("settings") }) }
+                composable(Tab.HOME.route) { 
+                    HomeScreen(
+                        onSettings = { nav.navigate("settings") },
+                        onSignIn = { nav.navigate("signin") },
+                        onCalendar = { nav.goTab(Tab.CALENDAR.route) },
+                        onExplore = { nav.goTab(Tab.EXPLORE.route) },
+                        onSeason = { nav.navigate("season") },
+                        onTag = { nav.navigate("tag/$it") },
+                    )
+                }
                 composable(Tab.CALENDAR.route) { CalendarScreen() }
                 composable(Tab.EXPLORE.route) { ExploreScreen(onSeason = { nav.navigate("season") }, onTag = { nav.navigate("tag/$it") }) }
                 composable(Tab.LIST.route) { ListScreen(onSignIn = { nav.navigate("signin") }) }

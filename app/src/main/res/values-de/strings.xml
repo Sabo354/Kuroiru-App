@@ -118,4 +118,13 @@
     <string name="sync_failed">Noch nicht abgeglichen. Änderungen bleiben auf dem Handy gespeichert.</string>
     <string name="sync_rejected">Kuroiru hat eine Änderung nicht angenommen: %s</string>
     <string name="manga_local">Manga bleiben auf diesem Handy und werden nicht abgeglichen.</string>
+    <string name="mine_upcoming">Demnächst in deiner Liste</string>
+    <string name="binge">Bereit zum Bingen</string>
+    <string name="mark_done">Abgeschlossen?</string>
+    <string name="explore_anime">Anime entdecken</string>
+    <string name="history">Zuletzt geöffnet</string>
+    <plurals name="in_days">
+        <item quantity="one">in %d Tag</item>
+        <item quantity="other">in %d Tagen</item>
+    </plurals>
 </resources>

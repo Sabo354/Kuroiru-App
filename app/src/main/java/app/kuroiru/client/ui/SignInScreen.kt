@@ -2,6 +2,9 @@ package app.kuroiru.client.ui
 
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
+import android.webkit.CookieManager
+import android.webkit.WebResourceRequest
+import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
@@ -25,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.net.toUri
 import app.kuroiru.client.R
+import app.kuroiru.client.data.ApiException
 import app.kuroiru.client.data.SITE
 import kotlinx.coroutines.launch
 
@@ -36,6 +40,8 @@ fun SignInScreen(onDone: () -> Unit) {
     val scope = rememberCoroutineScope()
     var host by remember { mutableStateOf("kuroiru.co") }
     var busy by remember { mutableStateOf(true) }
+    var linking by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
     var web by remember { mutableStateOf<WebView?>(null) }
 
     BackHandler { if (web?.canGoBack() == true) web?.goBack() else onDone() }
@@ -43,6 +49,7 @@ fun SignInScreen(onDone: () -> Unit) {
         BackHeader(stringResource(R.string.sign_in), onDone)
         Text(host, Modifier.padding(horizontal = 16.dp), color = Mist, style = MaterialTheme.typography.bodyMedium)
         Text(stringResource(R.string.sign_in_hint), Modifier.padding(horizontal = 16.dp, vertical = 6.dp), color = Muted, style = MaterialTheme.typography.bodySmall)
+        if (failed) Text(stringResource(R.string.err_network), Modifier.padding(horizontal = 16.dp, vertical = 6.dp), color = Rose, style = MaterialTheme.typography.bodyMedium)
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         AndroidView(
             factory = { context ->
@@ -58,14 +65,45 @@ fun SignInScreen(onDone: () -> Unit) {
                             busy = true
                         }
 
+                        /**
+                         * A finished sign-in goes to /app. That page would ask for the account itself and change the session
+                         * id while the app is using it, so it is never opened.
+                         */
+                        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                            val at = request.url
+                            if (!request.isForMainFrame || at.host != "kuroiru.co" || at.path != "/app") return false
+                            finish(view)
+                            return true
+                        }
+
                         override fun onPageFinished(view: WebView, url: String) {
-                            busy = false
+                            busy = linking
                             val at = url.toUri()
-                            // Every sign-in route ends on another kuroiru.co page.
-                            if (at.host == "kuroiru.co" && at.path != "/signin.html") scope.launch {
-                                busy = true
-                                if (sync.link()) onDone()
+                            if (at.host == "kuroiru.co" && at.path != "/signin.html") {
+                                view.stopLoading()
+                                finish(view)
+                            }
+                        }
+
+                        private fun finish(view: WebView) {
+                            if (linking) return
+                            linking = true
+                            busy = true
+                            val store = CookieManager.getInstance()
+                            val cookies = store.getCookie(SITE).orEmpty()
+                            scope.launch {
+                                failed = false
+                                val done = try { sync.link(cookies) } catch (_: ApiException) { failed = true; false }
+                                linking = false
                                 busy = false
+                                if (done) {
+                                    // The app holds the session now; a second copy here would only go stale.
+                                    store.removeAllCookies(null)
+                                    WebStorage.getInstance().deleteAllData()
+                                    onDone()
+                                } else {
+                                    view.loadUrl("$SITE/signin.html")
+                                }
                             }
                         }
                     }

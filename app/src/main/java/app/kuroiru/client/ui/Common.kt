@@ -2,6 +2,7 @@ package app.kuroiru.client.ui
 
 import android.content.Context
 import android.content.Intent
+import android.icu.text.RelativeDateTimeFormatter
 import android.widget.Toast
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
@@ -42,12 +43,16 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -129,12 +134,18 @@ fun Notice(text: String, modifier: Modifier = Modifier, action: @Composable () -
 }
 
 @Composable
-fun SectionHead(text: String, modifier: Modifier = Modifier, trailing: @Composable RowScope.() -> Unit = {}) = Row(
+fun SectionHead(text: String, modifier: Modifier = Modifier, count: Int? = null, trailing: @Composable RowScope.() -> Unit = {}) = Row(
     modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 20.dp, bottom = 8.dp).heightIn(min = 36.dp),
     Arrangement.SpaceBetween,
     Alignment.CenterVertically,
 ) {
-    Text(text, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+    Text(
+        buildAnnotatedString {
+            append(text)
+            if (count != null) withStyle(SpanStyle(color = Muted, fontWeight = FontWeight.Normal)) { append("  $count") }
+        },
+        Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge,
+    )
     trailing()
 }
 
@@ -155,30 +166,42 @@ fun Stats(score: Double?, members: Int, modifier: Modifier = Modifier, color: Co
         }
     }
 
+/** Laid out like the site's cards: badge or score top left, episodes bottom right, progress along the lower edge. */
 @Composable
-fun PosterCard(title: Title, modifier: Modifier = Modifier, corner: String? = null, cornerColor: Color = Paper, footer: @Composable () -> Unit = {}) {
+fun PosterCard(
+    title: Title,
+    modifier: Modifier = Modifier,
+    episodes: String? = null,
+    badge: String? = null,
+    ready: Boolean = false,
+    progress: Float = 0f,
+    aired: Float = 0f,
+    footer: @Composable () -> Unit = {},
+) {
     val open = LocalOpen.current
     Column(modifier.clip(RoundedCornerShape(6.dp)).background(Panel).clickable { open(title) }) {
         Box {
             Cover(title.picture, Modifier.fillMaxWidth().aspectRatio(0.71f))
-            Box(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(56.dp)
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xD9000000)))),
-            )
-            if (title.score != null || title.members > 0) {
-                Stats(title.score, title.members, Modifier.align(Alignment.BottomStart).padding(6.dp), Paper)
+            if (badge != null) {
+                Text(badge, Modifier.background(Sun).padding(horizontal = 7.dp, vertical = 2.dp), color = Color.Black, style = MaterialTheme.typography.labelMedium)
+            } else if (title.score != null || title.members > 0) {
+                Stats(title.score, title.members, Modifier.background(Shade, RoundedCornerShape(bottomEnd = 4.dp)).padding(horizontal = 6.dp, vertical = 3.dp), Paper)
             }
-            if (corner != null) {
+            if (episodes != null) {
                 Text(
-                    corner,
-                    Modifier.align(Alignment.TopEnd).padding(5.dp).background(Color(0xD9151515), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
-                    color = cornerColor, style = MaterialTheme.typography.labelSmall,
+                    episodes,
+                    Modifier.align(Alignment.BottomEnd).background(if (ready) Ready else Shade, RoundedCornerShape(topStart = 4.dp)).padding(horizontal = 7.dp, vertical = 2.dp),
+                    color = Paper, style = MaterialTheme.typography.labelMedium,
                 )
             }
         }
-        Column(Modifier.padding(horizontal = 8.dp, vertical = 7.dp)) {
-            Text(title.name, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
+        Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 7.dp), Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally) {
+            Text(title.name, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelLarge)
             footer()
+        }
+        if (progress > 0 || aired > 0) Box(Modifier.fillMaxWidth().height(4.dp)) {
+            Box(Modifier.fillMaxWidth(aired).height(4.dp).background(AiredBar))
+            Box(Modifier.fillMaxWidth(progress).height(4.dp).background(SeenBar))
         }
     }
 }
@@ -223,7 +246,8 @@ fun Countdown(time: Long) {
         when (left) {
             null -> stringResource(R.string.unknown)
             0L -> stringResource(R.string.just_released)
-            else -> duration(left)
+            in 0L..<86_400L -> duration(left)
+            else -> (left / 86_400).toInt().let { pluralStringResource(R.plurals.in_days, it, it) }
         },
         color = if (left != null && left < 86_400) Leaf else Muted,
         style = MaterialTheme.typography.labelMedium,
@@ -232,7 +256,7 @@ fun Countdown(time: Long) {
 
 fun duration(s: Long): String = when {
     s >= 86_400 -> "${s / 86_400}d ${s % 86_400 / 3600}h"
-    s >= 3600 -> "${s / 3600}h ${s % 3600 / 60}m"
+    s >= 3600 -> "${s / 3600}h ${s % 3600 / 60}m ${s % 60}s"
     else -> "${s / 60}m ${s % 60}s"
 }
 
@@ -260,4 +284,17 @@ fun Context.openUrl(url: String) {
     } catch (_: android.content.ActivityNotFoundException) {
         Toast.makeText(this, url, Toast.LENGTH_LONG).show()
     }
+}
+
+/** "8 days ago" in the phone's language. */
+fun ago(time: Long, now: Long): String {
+    val s = (now - time).coerceAtLeast(0)
+    val (n, unit) = when {
+        s < 3600 -> s / 60 to RelativeDateTimeFormatter.RelativeUnit.MINUTES
+        s < 86_400 -> s / 3600 to RelativeDateTimeFormatter.RelativeUnit.HOURS
+        s < 30 * 86_400 -> s / 86_400 to RelativeDateTimeFormatter.RelativeUnit.DAYS
+        s < 365 * 86_400 -> s / (30 * 86_400) to RelativeDateTimeFormatter.RelativeUnit.MONTHS
+        else -> s / (365 * 86_400) to RelativeDateTimeFormatter.RelativeUnit.YEARS
+    }
+    return RelativeDateTimeFormatter.getInstance().format(n.toDouble(), RelativeDateTimeFormatter.Direction.LAST, unit)
 }

@@ -34,7 +34,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.kuroiru.client.BuildConfig
 import app.kuroiru.client.R
-import app.kuroiru.client.WebCookies
 import app.kuroiru.client.data.Failure
 import app.kuroiru.client.data.SITE
 import app.kuroiru.client.data.SyncState
@@ -90,7 +89,7 @@ fun SettingsScreen(onBack: () -> Unit, onSignIn: () -> Unit) {
                     if (name == null || syncing == SyncState.Expired) Button(onSignIn) { Text(stringResource(R.string.sign_in)) }
                     if (name != null) {
                         if (syncing != SyncState.Expired) OutlinedButton({ scope.launch { sync.run(pull = true) } }, enabled = syncing != SyncState.Running) { Text(stringResource(R.string.sync_now)) }
-                        TextButton({ scope.launch { sync.signOut(); WebCookies.clear() } }) { Text(stringResource(R.string.sign_out)) }
+                        TextButton({ scope.launch { sync.signOut() } }) { Text(stringResource(R.string.sign_out)) }
                     }
                 }
             }

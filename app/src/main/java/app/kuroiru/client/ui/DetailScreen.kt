@@ -43,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -62,6 +63,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.kuroiru.client.R
+import app.kuroiru.client.data.Airs
 import app.kuroiru.client.data.Detail
 import app.kuroiru.client.data.Entry
 import app.kuroiru.client.data.ExplicitGenres
@@ -87,6 +89,10 @@ fun DetailScreen(kind: Kind, id: Int, onBack: () -> Unit, onTag: (String) -> Uni
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var editing by rememberSaveable { mutableStateOf(false) }
     val loaded = (detail.state as? Load.Ready)?.value
+    val library = LocalLibrary.current
+    LaunchedEffect(loaded) {
+        if (loaded != null) library.visited(Title(id, kind, loaded.name, loaded.picture, sub = listOfNotNull(loaded.info.type, loaded.info.season).joinToString(" · ")))
+    }
     // Extras wait for the title and for the tab that shows them, to keep requests low.
     val similar = rememberLoad(loaded != null && kind == Kind.ANIME) { if (loaded != null && kind == Kind.ANIME) api.similar(id) else emptyList() }
     val wantSeries = tab == 1 && loaded != null && kind == Kind.ANIME
@@ -294,7 +300,10 @@ private fun TrackSheet(kind: Kind, id: Int, d: Detail, onClose: () -> Unit) {
     val state by library.state.collectAsStateWithLifecycle()
     val total = (if (kind == Kind.ANIME) d.episodes else d.info.chapters)?.takeIf { it > 0 }
     val saved = state.find(kind, id)
-    val entry = (saved ?: Entry(id, kind, d.name)).copy(name = d.name, picture = d.picture, total = total)
+    val entry = (saved ?: Entry(id, kind, d.name)).copy(
+        name = d.name, picture = d.picture, total = total,
+        airs = if (kind == Kind.ANIME) Airs((d.lastep ?: 0).coerceAtLeast(0), d.schedule ?: 0, d.status == "Finished Airing", d.info.airedint) else null,
+    )
 
     ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Panel) {
         TrackForm(entry, saved != null, { next ->

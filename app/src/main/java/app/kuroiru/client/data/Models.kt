@@ -101,6 +101,7 @@ data class Info(
     val type: String? = null,
     val status: String? = null,
     val aired: String? = null,
+    val airedint: Int = 0,
     val pub: String? = null,
     val rating: String? = null,
     val score: Double? = null,

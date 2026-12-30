@@ -119,4 +119,13 @@
     <string name="sync_failed">Not synced yet. Changes are kept on this phone.</string>
     <string name="sync_rejected">Kuroiru did not accept a change: %s</string>
     <string name="manga_local">Manga stay on this phone and are not synced.</string>
+    <string name="mine_upcoming">Upcoming in your list</string>
+    <string name="binge">Ready to binge</string>
+    <string name="mark_done">Completed?</string>
+    <string name="explore_anime">Explore anime</string>
+    <string name="history">Recently opened</string>
+    <plurals name="in_days">
+        <item quantity="one">next %d day</item>
+        <item quantity="other">next %d days</item>
+    </plurals>
 </resources>

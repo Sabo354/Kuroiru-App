@@ -1,6 +1,8 @@
 package app.kuroiru.client
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import app.kuroiru.client.data.*
@@ -48,18 +50,26 @@ class LiveScreensTest {
         rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
     }
 
+    private fun tab(text: String) = rule.onNode(hasText(text) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
+
     @Test fun walk() {
         val app = RuntimeEnvironment.getApplication() as App
         app.library.put(Entry(63382, Kind.ANIME, "Nia Liston: The Merciless Maiden", "/webp/1000/159223.webp", Status.WATCHING, 9, 25, 8))
+        val now = System.currentTimeMillis() / 1000
+        app.library.put(Entry(21, Kind.ANIME, "One Piece", "/webp/1244/138851.webp", Status.WATCHING, 1156, null, airs = Airs(1180, now + 4 * 86_400)))
+        app.library.put(Entry(9001, Kind.ANIME, "A title without a date", null, Status.WATCHING, 0, null, airs = Airs()))
+        app.library.put(Entry(9002, Kind.ANIME, "A finished title", null, Status.WATCHING, 8, 12, airs = Airs(12, finished = true)))
+        app.library.put(Entry(9003, Kind.ANIME, "A watched title", null, Status.WATCHING, 12, 12, airs = Airs(12, finished = true)))
         app.library.put(Entry(2, Kind.MANGA, "Berserk", "/img/manga/1/157897.jpg", Status.WATCHING, 120, null, 10))
         // Crossfade runs on the real clock, which the test clock does not follow.
         SingletonImageLoader.setUnsafe(app.newImageLoader(app).newBuilder().crossfade(false).build())
         rule.setContent { KuroiruApp(app.api, app.library, app.sync) }
 
-        wait("Demnächst"); shot("1-home")
-        rule.onNode(hasScrollToIndexAction() and hasAnyDescendant(hasText("Demnächst"))).performScrollToIndex(5); shot("2-home-trends")
-        rule.onNodeWithText("Kalender").performClick(); wait("Heute"); shot("3-kalender-heute"); rule.onAllNodes(hasText("30", substring = true) and hasClickAction())[0].performClick(); shot("3-kalender")
-        rule.onNodeWithText("Entdecken").performClick(); shot("4-entdecken")
+        wait("Weiterschauen"); shot("1-home")
+        rule.onNode(hasScrollToIndexAction() and hasAnyDescendant(hasText("Anime entdecken"))).performScrollToIndex(3); shot("1b-home-liste")
+        rule.onNode(hasScrollToIndexAction() and hasAnyDescendant(hasText("Bereit zum Bingen", substring = true))).performScrollToIndex(7); shot("2-home-trends")
+        tab("Kalender").performClick(); wait("Heute"); shot("3-kalender-heute");
+        tab("Entdecken").performClick(); shot("4-entdecken")
         rule.onNode(hasSetTextAction()).performTextInput("apothecary"); wait("Kusuriya"); shot("5-suche")
         rule.onAllNodesWithText("Kusuriya no Hitorigoto 3rd Season")[0].performClick(); wait("Handlung"); shot("6-detail")
         rule.onNodeWithText("Zur Liste").performClick(); wait("Schaue ich"); rule.onNodeWithText("Schaue ich").performClick(); shot("7-liste-bearbeiten")
@@ -67,7 +77,7 @@ class LiveScreensTest {
         rule.onNodeWithText("Reihe").performClick(); shot("8-reihe")
         rule.onNodeWithText("Musik & Links").performClick(); shot("9-musik")
         rule.onNodeWithContentDescription("Zurück").performClick(); rule.onNodeWithText("Meine Liste").performClick(); shot("10-meine-liste")
-        rule.onNodeWithText("Entdecken").performClick(); rule.onNodeWithContentDescription("Leeren").performClick(); rule.waitForIdle()
+        tab("Entdecken").performClick(); rule.onNodeWithContentDescription("Leeren").performClick(); rule.waitForIdle()
         rule.onNodeWithText("Seasons").performClick(); wait("Titel"); shot("11-season")
     }
 }

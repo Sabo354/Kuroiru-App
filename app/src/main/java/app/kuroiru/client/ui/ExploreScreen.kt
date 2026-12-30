@@ -164,14 +164,19 @@ fun TagScreen(tag: String, onBack: () -> Unit) {
 private val SeasonNames = listOf("winter", "spring", "summer", "fall")
 private val SeasonLabels = listOf(R.string.winter, R.string.spring, R.string.summer, R.string.fall)
 
+fun currentQuarter() = LocalDate.now().let { it.year * 4 + (it.monthValue - 1) / 3 }
+
+@Composable
+fun seasonName(quarter: Int) = "${stringResource(SeasonLabels[quarter % 4])} ${quarter / 4}"
+
 @Composable
 fun SeasonScreen(onBack: () -> Unit) {
     val api = LocalApi.current
     // One number per quarter makes stepping across years trivial.
-    var quarter by rememberSaveable { mutableIntStateOf(LocalDate.now().let { it.year * 4 + (it.monthValue - 1) / 3 }) }
+    var quarter by rememberSaveable { mutableIntStateOf(currentQuarter()) }
     val titles = rememberLoad(quarter) { api.season(quarter / 4, SeasonNames[quarter % 4]) }
     Column(Modifier.fillMaxSize()) {
-        BackHeader("${stringResource(SeasonLabels[quarter % 4])} ${quarter / 4}", onBack) {
+        BackHeader(seasonName(quarter), onBack) {
             IconButton({ quarter-- }, enabled = quarter > 1970 * 4) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, stringResource(R.string.prev_season)) }
             IconButton({ quarter++ }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, stringResource(R.string.next_season)) }
         }

@@ -10,6 +10,10 @@ import java.io.File
 
 enum class Status { WATCHING, PLANNED, ONHOLD, FINISHED, DROPPED }
 
+/** How far a title has aired. */
+@Serializable
+data class Airs(val last: Int = 0, val next: Long = 0, val finished: Boolean = false, val start: Int = 0)
+
 @Serializable
 data class Entry(
     val id: Int,
@@ -29,12 +33,14 @@ data class Entry(
     val dirty: Boolean = false,
     /** Was on the phone before the account was linked. */
     val fresh: Boolean = false,
+    val airs: Airs? = null,
 )
 
 @Serializable
 data class LibraryState(
     val entries: List<Entry> = emptyList(),
     val searches: List<Title> = emptyList(),
+    val history: List<Title> = emptyList(),
     val alerts: Boolean = false,
     val account: String? = null,
     /** Anime removed here but not in the account yet. */
@@ -95,6 +101,11 @@ class Library(file: File) {
         s.copy(searches = (listOf(title) + s.searches.filterNot { it.id == title.id && it.kind == title.kind }).take(12))
     }
 
+    /** Titles opened last, newest first. */
+    fun visited(title: Title) = update { s ->
+        s.copy(history = (listOf(title) + s.history.filterNot { it.id == title.id && it.kind == title.kind }).take(20))
+    }
+
     companion object {
         fun open(context: Context) = Library(File(context.filesDir, "library.json"))
     }
@@ -116,27 +127,51 @@ fun Entry.step(by: Int): Entry {
     }
 }
 
-/** Watched titles that have aired further than the user has seen, with the number of unseen episodes. */
-fun catchUp(entries: List<Entry>, airing: List<Airing>): List<Pair<Entry, Int>> {
-    val aired = airing.associate { it.malid to it.lastep }
-    return entries.filter { it.kind == Kind.ANIME && it.status == Status.WATCHING }
-        .mapNotNull { e -> aired[e.id]?.let { e to it - e.progress } }
-        .filter { it.second > 0 }
-        .sortedBy { it.second }
+/** The three watchlist rows of the site's home page. */
+data class Watchlist(val catchUp: List<Entry>, val upcoming: List<Entry>, val binge: List<Entry>)
+
+fun watchlist(entries: List<Entry>, airing: List<Airing>): Watchlist {
+    val onAir = airing.associateBy { it.malid }
+    val watching = entries.filter { it.kind == Kind.ANIME && it.status == Status.WATCHING }.map { e ->
+        val a = onAir[e.id]
+        val known = e.airs ?: Airs()
+        when {
+            a != null -> e.copy(airs = known.copy(last = maxOf(known.last, a.lastep), next = a.time, finished = false))
+            // Neither the account nor the schedule knows it: with a fixed length it is over.
+            e.airs == null -> e.copy(airs = Airs(last = e.total ?: 0, finished = e.total != null))
+            else -> e
+        }
+    }
+    val (binge, running) = watching.partition { it.airs!!.finished }
+    val (behind, waiting) = running.partition { it.airs!!.last > it.progress }
+    return Watchlist(
+        behind.sortedBy { it.airs!!.last - it.progress },
+        waiting.sortedWith(compareBy({ it.airs!!.next == 0L }, { it.airs!!.next }, { it.airs!!.start == 0 }, { it.airs!!.start })),
+        binge.sortedByDescending { it.updated },
+    )
 }
+
+/** Share of a card's progress bar; without a known length the site assumes 14 episodes and stops at 80 %. */
+fun Entry.share(episodes: Int): Float = when {
+    episodes <= 0 -> 0f
+    (total ?: 0) > 0 -> (episodes / total!!.toFloat()).coerceAtMost(1f)
+    else -> (episodes / 14f).coerceAtMost(0.8f)
+}
+
+private fun Entry.lastAired(onAir: Map<Int, Int>): Int? = listOfNotNull(onAir[id], airs?.last?.takeIf { it > 0 }).maxOrNull()
 
 /** Entries that need an alert, paired with the episode that came out. */
 fun dueAlerts(entries: List<Entry>, airing: List<Airing>): List<Pair<Entry, Int>> {
-    val aired = airing.associate { it.malid to it.lastep }
+    val onAir = airing.associate { it.malid to it.lastep }
     return entries.filter { it.kind == Kind.ANIME && it.status == Status.WATCHING && it.notified >= 0 }
-        .mapNotNull { e -> aired[e.id]?.takeIf { it > maxOf(e.notified, e.progress) }?.let { e to it } }
+        .mapNotNull { e -> e.lastAired(onAir)?.takeIf { it > maxOf(e.notified, e.progress) }?.let { e to it } }
 }
 
 /** Records what has aired, so each episode is announced once and old ones never are. */
 fun markNotified(entries: List<Entry>, airing: List<Airing>): List<Entry> {
-    val aired = airing.associate { it.malid to it.lastep }
+    val onAir = airing.associate { it.malid to it.lastep }
     return entries.map { e ->
-        val last = aired[e.id]
+        val last = e.lastAired(onAir)
         if (e.kind == Kind.ANIME && e.status == Status.WATCHING && last != null && last > e.notified) e.copy(notified = last) else e
     }
 }

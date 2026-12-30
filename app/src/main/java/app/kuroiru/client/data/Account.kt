@@ -15,7 +15,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
-import okhttp3.CookieJar
 import okhttp3.FormBody
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
@@ -26,7 +25,24 @@ import java.io.IOException
 data class RemoteUser(val episode: Int = 0, val score: Int = 0, val status: JsonPrimitive? = null, val lastupdate: Long = 0)
 
 @Serializable
-data class RemoteItem(val id: Int, val title: String = "", val picture: String? = null, val totalep: Int? = null, val user: RemoteUser = RemoteUser())
+data class RemoteItem(
+    val id: Int,
+    val title: String = "",
+    val picture: String? = null,
+    val totalep: Int? = null,
+    val lastep: Int = 0,
+    /** Next episode, unix seconds; 0 when unknown. */
+    val schedule: Long = 0,
+    /** First air date as 20261002. */
+    val time: Int = 0,
+    val status: String? = null,
+    val user: RemoteUser = RemoteUser(),
+) {
+    fun airs() = Airs(lastep.coerceAtLeast(0), schedule, status == "Finished Airing", time)
+}
+
+/** Who is signed in, and how far each title they are watching has aired. */
+class Account(val name: String, val airs: Map<Int, Airs>)
 
 class NotSignedIn : Exception()
 
@@ -44,17 +60,27 @@ private fun statusOf(raw: JsonPrimitive?): Status? {
 }
 
 /** The same form posts kuroiru.co makes for a signed-in visitor. Cookies come from the sign-in page. */
-class AccountApi(client: OkHttpClient, cookies: CookieJar, private val base: HttpUrl, private val retryDelayMs: Long = 1500) {
-    private val http = client.newBuilder().cache(null).cookieJar(cookies).apply { networkInterceptors().clear() }.build()
+class AccountApi(client: OkHttpClient, val session: Session, private val base: HttpUrl, private val retryDelayMs: Long = 1500) {
+    private val http = client.newBuilder().cache(null).cookieJar(session).apply { networkInterceptors().clear() }.build()
 
-    /** The user name, or null when nobody is signed in. */
-    suspend fun whoAmI(): String? {
+    /** Null when nobody is signed in. */
+    suspend fun account(): Account? {
         val reply = post("watchlist" to "true") as? JsonObject ?: throw ApiException(Failure.DATA)
         if ((reply["login"] as? JsonPrimitive)?.contentOrNull != "true") return null
-        return (reply["username"] as? JsonPrimitive)?.contentOrNull ?: throw ApiException(Failure.DATA)
+        val name = (reply["username"] as? JsonPrimitive)?.contentOrNull ?: throw ApiException(Failure.DATA)
+        val watching = when (val w = reply["watching"]) {
+            is JsonObject -> w.values.toList()
+            is JsonArray -> w
+            else -> emptyList()
+        }
+        return try {
+            Account(name, watching.map { AppJson.decodeFromJsonElement<RemoteItem>(it) }.associate { it.id to it.airs() })
+        } catch (e: IllegalArgumentException) {
+            throw ApiException(Failure.DATA, e)
+        }
     }
 
-    suspend fun list(): List<Entry> {
+    suspend fun list(airs: Map<Int, Airs>): List<Entry> {
         val items = when (val body = post("view" to "all")) {
             is JsonArray -> body
             is JsonObject -> body.values.toList()
@@ -65,7 +91,7 @@ class AccountApi(client: OkHttpClient, cookies: CookieJar, private val base: Htt
                 Entry(
                     r.id, Kind.ANIME, r.title.unescape(), r.picture,
                     status = requireNotNull(statusOf(r.user.status)) { "no status for ${r.id}" },
-                    progress = r.user.episode, total = r.totalep?.takeIf { it > 0 }, score = r.user.score, updated = r.user.lastupdate, remote = true,
+                    progress = r.user.episode, total = r.totalep?.takeIf { it > 0 }, score = r.user.score, updated = r.user.lastupdate, remote = true, airs = airs[r.id] ?: r.airs().takeIf { r.status != null },
                 )
             }
         } catch (e: IllegalArgumentException) {
@@ -102,6 +128,8 @@ class AccountApi(client: OkHttpClient, cookies: CookieJar, private val base: Htt
             }
             val json = runCatching { AppJson.parseToJsonElement(body) }.getOrNull()
             val error = ((json as? JsonObject)?.get("error") as? JsonPrimitive)?.contentOrNull
+            val signedOut = error == "Not Signed-in" || ((json as? JsonObject)?.get("login") as? JsonPrimitive)?.contentOrNull == "false"
+            if (signedOut || (error == null && code !in 200..299)) session.discard() else session.accept()
             when {
                 error == "Not Signed-in" -> throw NotSignedIn()
                 error != null -> throw Refused(error)
@@ -128,9 +156,16 @@ class Sync(private val library: Library, private val api: AccountApi) {
     private val mutable = MutableStateFlow<SyncState>(SyncState.Idle)
     val state: StateFlow<SyncState> = mutable.asStateFlow()
 
-    /** Called after the sign-in page. Returns false when the visitor is not signed in yet. */
-    suspend fun link(): Boolean {
-        val name = try { api.whoAmI() } catch (_: ApiException) { null } ?: return false
+    /** Takes over the cookies of the sign-in page. Returns false when the visitor is not signed in yet. */
+    suspend fun link(cookies: String): Boolean {
+        val name = withContext(NonCancellable) {
+            lock.withLock {
+                val before = api.session.adopt(cookies)
+                val account = try { api.account() } catch (e: Exception) { api.session.restore(before); throw e }
+                if (account == null) api.session.restore(before)
+                account?.name
+            }
+        } ?: return false
         library.update { s ->
             if (s.account == name) return@update s
             // First contact with this account: what is only on the phone gets uploaded, the rest is taken from the account.
@@ -181,14 +216,15 @@ class Sync(private val library: Library, private val api: AccountApi) {
     }
 
     private suspend fun pull() {
-        val remote = api.list()
+        val remote = api.list((api.account() ?: throw NotSignedIn()).airs)
         library.update { it.copy(entries = mergeRemote(it, remote)) }
     }
 
     suspend fun signOut() {
         withContext(NonCancellable) {
             lock.withLock {
-                try { api.signOut() } catch (_: Exception) { /* The cookie is dropped either way. */ }
+                try { api.signOut() } catch (_: Exception) { /* The session is dropped either way. */ }
+                api.session.clear()
                 library.update { s -> s.copy(account = null, removed = emptySet(), entries = s.entries.map { it.copy(remote = false, dirty = false, fresh = false) }) }
                 mutable.value = SyncState.Idle
             }
@@ -201,7 +237,7 @@ fun mergeRemote(s: LibraryState, remote: List<Entry>): List<Entry> {
     val there = remote.mapTo(HashSet()) { it.id }
     val fromAccount = remote.filter { it.id !in s.removed }.map { r ->
         val mine = local[r.id] ?: return@map r
-        if (mine.dirty) mine.copy(remote = true) else r.copy(name = mine.name, notified = mine.notified)
+        if (mine.dirty) mine.copy(remote = true, airs = r.airs ?: mine.airs) else r.copy(name = mine.name, notified = mine.notified, airs = r.airs ?: mine.airs)
     }
     // Not in the account: keep unsent and first-time titles, drop what was removed on the website.
     val onlyHere = local.values.filter { it.id !in there && (it.dirty || it.fresh) }.map { it.copy(dirty = true, fresh = false, remote = false) }
