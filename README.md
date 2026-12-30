@@ -4,6 +4,7 @@ Native client for kuroiru.co, written in Kotlin with Jetpack Compose. Android 8.
 
 - Build: `./gradlew :app:assembleRelease` (needs Android SDK 36 and JDK 17+). APK: `app/build/outputs/apk/release/`
 - Tests: `./gradlew :app:testDebugUnitTest`. With `KUROIRU_LIVE=1` a test also walks every screen against the real site and saves screenshots to `app/build/shots`.
+- Release: raise `versionCode` and `versionName`, rewrite `RELEASE_NOTES.md`, push to `main`. `.github/workflows/release.yml` tests, builds and publishes the APK under Releases.
 
 Notes
 - Data comes from the endpoints the site publishes or uses itself. `robots.txt` and the About page document `/api/anime/{id}` and `/api/manga/{id}`; the airing schedule is read from the `/app` page, so a redesign there can break Home and Calendar.
